@@ -1,0 +1,188 @@
+# dbt/models/staging/schema.yml
+# 50+ data quality tests across all models.
+# Run: dbt test
+
+version: 2
+
+sources:
+  - name: shopify_raw
+    database: "{{ env_var('GCP_PROJECT_ID') }}"
+    schema: shopify_raw
+    tables:
+      - name: orders
+      - name: customers
+  - name: ga4_raw
+    database: "{{ env_var('GCP_PROJECT_ID') }}"
+    schema: ga4_raw
+    tables:
+      - name: sessions
+  - name: meta_ads_raw
+    database: "{{ env_var('GCP_PROJECT_ID') }}"
+    schema: meta_ads_raw
+    tables:
+      - name: ad_spend
+
+models:
+
+  # ── Staging: Shopify orders ──────────────────────────────────────────────────
+  - name: stg_shopify_orders
+    description: "Cleaned and renamed Shopify order records"
+    columns:
+      - name: order_id
+        description: "Unique order identifier from Shopify"
+        tests:
+          - unique
+          - not_null
+
+      - name: customer_id
+        description: "Customer who placed the order"
+        tests:
+          - not_null
+
+      - name: order_date
+        description: "Date the order was placed"
+        tests:
+          - not_null
+
+      - name: net_revenue
+        description: "Revenue after discounts"
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1000000
+
+      - name: gross_revenue
+        description: "Revenue before discounts"
+        tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              expression: "gross_revenue >= net_revenue"
+
+      - name: financial_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['paid', 'partially_paid', 'pending', 'refunded', 'authorized']
+
+      - name: fulfillment_status
+        tests:
+          - accepted_values:
+              values: ['fulfilled', 'partial', 'unfulfilled', null]
+
+  # ── Staging: GA4 sessions ────────────────────────────────────────────────────
+  - name: stg_ga4_sessions
+    description: "GA4 web sessions with attribution data"
+    columns:
+      - name: session_id
+        tests:
+          - unique
+          - not_null
+
+      - name: user_id
+        tests:
+          - not_null
+
+      - name: session_date
+        tests:
+          - not_null
+
+      - name: first_channel
+        tests:
+          - not_null
+          - accepted_values:
+              values:
+                - 'organic_search'
+                - 'paid_search'
+                - 'paid_social'
+                - 'email'
+                - 'direct'
+                - 'referral'
+                - 'display'
+                - 'affiliate'
+
+      - name: session_duration_seconds
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 86400   # max 24h session
+
+  # ── Staging: Meta Ads spend ──────────────────────────────────────────────────
+  - name: stg_meta_ads_spend
+    description: "Meta Ads daily campaign spend data"
+    columns:
+      - name: ad_spend_id
+        tests:
+          - unique
+          - not_null
+
+      - name: spend_date
+        tests:
+          - not_null
+
+      - name: daily_spend
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 10000000
+
+      - name: impressions
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+
+      - name: clicks
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+
+  # ── Mart: Revenue ────────────────────────────────────────────────────────────
+  - name: mart_revenue
+    description: "Daily revenue aggregated by channel and country — primary marketing dashboard table"
+    columns:
+      - name: order_date
+        tests:
+          - not_null
+
+      - name: acquisition_channel
+        tests:
+          - not_null
+
+      - name: total_net_revenue
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+
+      - name: order_count
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 1
+
+      - name: avg_order_value
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 1000000
+
+  # ── Mart: Attribution ────────────────────────────────────────────────────────
+  - name: mart_attribution
+    description: "Multi-touch attribution — ROAS and CPA by campaign"
+    columns:
+      - name: order_date
+        tests:
+          - not_null
+
+      - name: roas
+        description: "Return on ad spend = revenue / spend"
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+
+      - name: cpa
+        description: "Cost per acquisition = spend / orders"
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0

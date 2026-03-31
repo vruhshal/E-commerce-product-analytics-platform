@@ -1,0 +1,21 @@
+# dags/config/client_demo.yml
+# Sample client configuration.
+# The dag_factory.py reads this and auto-generates a full Airflow DAG.
+# To add a new client: copy this file, change client_id and credentials.
+
+client_id: client_demo
+schedule: "0 6 * * *"    # 6am UTC daily
+
+sources:
+  shopify:
+    store_url: "demo-store.myshopify.com"
+    lookback_days: 3          # re-fetch last 3 days for late updates
+
+  ga4:
+    property_id: "123456789"
+
+  meta_ads:
+    ad_account_id: "act_987654321"
+
+gcs_bucket: "client-demo-data-lake"
+bq_dataset: "client_demo_analytics"
